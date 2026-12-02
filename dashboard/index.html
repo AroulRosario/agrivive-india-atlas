@@ -2,20 +2,54 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Camera &amp; Light Control</title>
+<title>AGRIVIVE | Plant Growth Lab</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10171b;color:#eaf4f1;font:16px system-ui}main{max-width:1120px;margin:auto;padding:clamp(20px,5vw,60px)}h1{font-size:clamp(32px,5vw,54px);margin:0 0 12px;letter-spacing:-.04em}h2{font-size:19px;margin-top:0}.bar,.panel{background:#1c282e;border:1px solid #34444b;border-radius:14px;padding:18px}.bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:24px 0 14px}.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}.screen{position:relative;aspect-ratio:16/9;background:#070c0f;border-radius:14px;overflow:hidden}.screen p{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#9bb0b5}.screen p[hidden]{display:none}video{width:100%;height:100%;object-fit:contain}button,select{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #53676e;background:#24363e;color:inherit}#start{background:#9aefc8;color:#10231b;border-color:#9aefc8}button:disabled{opacity:.5}#status{margin:0 0 16px;color:#a7c2c4;min-height:2.8em}label.axis{display:block;margin:16px 0}input[type=range]{width:100%;accent-color:#9aefc8}output{float:right;color:#a0e8cf}.note{color:#a7c2c4;font-size:14px;line-height:1.5}select{max-width:100%}@media(max-width:700px){.grid{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="/dashboard/study.css">
 <main>
-<a href="/" style="display:inline-block;margin-bottom:16px;color:#9aefc8">← AGRIVIVE atlas</a>
-<h1>Camera &amp; Light Control</h1>
-<p class="note">Local preview and camera movement controls</p>
+<header class="study-head"><a href="/">↖ AGRIVIVE ATLAS</a><span class="tag">ROOTCORE · PLANT STUDY</span></header>
+<section class="hero"><div class="eyebrow">AGRIVIVE research console</div><h1>Plant Growth Lab</h1><p>Follow each plant over time. Compare light and sound treatments against a control, then review calibrated leaf spectra alongside your observations.</p></section>
+<nav class="section-links" aria-label="Dashboard sections"><a href="#growth">Growth &amp; exposure</a><a href="#record">Record measurements</a><a href="#raman">Raman spectroscopy</a><a href="#hardware">Device controls</a></nav>
+<div class="cards">
+<div class="card"><span>Observations</span><strong id="k-rows">0</strong></div>
+<div class="card"><span>Unique plants</span><strong id="k-plants">0</strong></div>
+<div class="card"><span id="k-height-day">Latest mean height</span><strong id="k-height">—</strong></div>
+<div class="card"><span>Spectra in overlay</span><strong id="k-spectra">0</strong></div>
+</div>
+<div class="study-grid" id="growth">
+<section class="study-panel"><div class="eyebrow">01 / Growth</div><h2>Growth trajectories</h2><div class="toolbar"><label>Outcome <select id="growth-metric"><option value="height">Height</option><option value="leaves">Leaf count</option></select></label><span class="note">Mean ± sample SD</span></div><div class="chart" id="growth-chart"></div><div class="legend" id="growth-legend"></div><p>Each point is the daily group mean. Error bars show variation across plants when two or more readings are available.</p></section>
+<section class="study-panel"><div class="eyebrow">02 / Conditions</div><h2>Exposure and environment</h2><div class="toolbar"><label>Metric <select id="exposure-metric"><option value="ppfd">PPFD</option><option value="lightHours">Photoperiod</option><option value="dli">Estimated daily light integral</option><option value="frequency">Acoustic frequency</option><option value="soundMinutes">Acoustic duration</option><option value="spl">Sound pressure level</option><option value="moisture">Soil moisture</option><option value="temperature">Air temperature</option></select></label></div><div class="chart" id="exposure-chart"></div><div class="legend" id="exposure-legend"></div><p>DLI = PPFD × hours × 0.0036, assuming the logged PPFD represents the light period. Use a quantum sensor at canopy height.</p></section>
+<section class="study-panel wide" id="record"><div class="eyebrow">03 / Observations</div><h2>Record a plant observation</h2><p>Use one ID per plant and keep watering, growth medium, and measurement times consistent between groups. Saving the same plant and day updates that observation.</p><form id="record-form"><div class="formgrid">
+<label>Plant ID<input name="plant" required maxlength="36" placeholder="C01"></label>
+<label>Group<select name="group"><option>Control</option><option>Light</option><option>Sound</option><option>Light + sound</option></select></label>
+<label>Study day<input name="day" type="number" min="0" max="9999" step="1" value="0" required></label>
+<label>Height (cm)<input name="height" type="number" min="0" step="any"></label>
+<label>Leaf count<input name="leaves" type="number" min="0" step="1"></label>
+<label>PPFD (µmol/m²/s)<input name="ppfd" type="number" min="0" step="any"></label>
+<label>Photoperiod (h/day)<input name="lightHours" type="number" min="0" max="24" step="any"></label>
+<label>Acoustic frequency (Hz)<input name="frequency" type="number" min="0.001" step="any"></label>
+<label>Acoustic duration (min)<input name="soundMinutes" type="number" min="0" step="any"></label>
+<label>Sound level (dB SPL)<input name="spl" type="number" step="any"></label>
+<label>Soil moisture (% VWC)<input name="moisture" type="number" min="0" max="100" step="any"></label>
+<label>Air temperature (°C)<input name="temperature" type="number" min="-100" step="any"></label>
+</div><button class="primary" type="submit">Save observation</button> <button id="export-log" type="button">Export CSV</button> <span class="note" id="log-status" role="status">Readings stay in this browser. Blank readings are excluded.</span></form>
+<div class="table-wrap"><table><thead><tr><th>Plant</th><th>Group</th><th>Day</th><th>Height cm</th><th>Leaves</th><th>PPFD</th><th>Light h</th><th>Sound Hz</th><th>Sound min</th><th>dB SPL</th><th>VWC %</th><th>°C</th><th></th></tr></thead><tbody id="study-table"></tbody></table></div>
+</section>
+<section class="study-panel" id="raman"><div class="eyebrow">04 / Spectroscopy</div><h2>Raman spectrum viewer</h2><p>Overlay up to four CSVs from a Raman spectrometer. Use two columns: Raman shift (cm⁻¹) and intensity (a.u.). The webcam and LED lamp cannot acquire Raman spectra.</p><div class="toolbar"><label>Import spectra <input id="spectra-files" type="file" accept=".csv,text/csv" multiple></label><button id="clear-spectra">Clear overlay</button></div><div class="chart" id="spectrum-chart"></div><div class="legend" id="spectrum-legend"></div><p id="spectrum-status" role="status">No spectra imported.</p></section>
+<section class="study-panel science"><div class="eyebrow">05 / Measurement guide</div><h2>What the instruments show</h2><ul>
+<li><strong>Webcam.</strong> Observe leaf development and visible changes. Enter height measurements from a ruler or calibrated image.</li>
+<li><strong>LED DMX.</strong> Deliver the light treatment. Measure the actual light reaching the plant with a separate sensor. The lamp’s dimmer percentage is a setting.</li>
+<li><strong>Speaker.</strong> An audible tone checks the output. Infrasound means frequencies below 20 Hz. Treat a growth benefit as a hypothesis and verify the delivered exposure with equipment calibrated in that range. <a href="https://www.nature.com/articles/srep33370">Plant sound-vibration study</a></li>
+<li><strong>Raman.</strong> Compare spectra acquired under matched instrument settings. A published plant study examined a band near 1046 cm⁻¹ in relation to nitrogen status. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7291773/">Raman study</a></li></ul>
+</section></div>
+<section id="hardware"><div class="eyebrow">06 / Local hardware</div><h2>Device controls</h2><p class="note">Start the camera, set the light treatment, or play audio on the connected speaker.</p>
 <div class="bar"><label for="camera">Camera</label><select id="camera"><option value="">System default</option></select><button id="refresh">Refresh list</button><button id="start">Enable camera / Start preview</button><button id="movement" disabled>Enable movement controls</button><button id="stop" disabled>Stop</button></div>
 <p id="status" role="status" aria-live="polite"></p>
 <div class="grid"><div class="screen"><video autoplay muted playsinline></video><p id="placeholder">Camera preview is off</p></div>
 <section class="panel"><h2>Pan, tilt and zoom</h2><p id="cap" class="note">Start the camera to see which controls it exposes.</p><div id="controls"></div></section></div>
 <p class="note">Preview stays on this computer. The dashboard requests video only. Movement controls appear when the selected camera and browser expose them.</p>
-<section class="panel" style="margin-top:16px" aria-labelledby="lamp-title">
+<div class="hardware-pair"><section class="panel" style="margin-top:16px" aria-labelledby="lamp-title">
 <h2 id="lamp-title">LED DMX lamp</h2>
 <div style="display:flex;gap:10px;flex-wrap:wrap"><button id="lamp-connect">Connect lamp</button><button id="lamp-all">Find other Bluetooth devices</button><button id="lamp-disconnect" disabled>Disconnect</button></div>
 <p id="lamp-status" class="note" role="status">Choose your LEDDMX device to enable lighting controls.</p>
@@ -35,7 +69,7 @@
 <label class="axis">Playback volume <output id="speaker-level">25%</output><input id="speaker-volume" type="range" min="0" max="100" value="25"></label>
 <audio id="speaker-player" controls hidden style="width:100%"></audio>
 <p id="speaker-status" class="note" role="status">Ready. Set the Mac’s sound output to your wired speaker.</p>
-</section></main>
+</section></div></section></main>
 <script>
 const $ = id => document.getElementById(id);
 const video = document.querySelector('video');
@@ -153,4 +187,5 @@ if (media?.getUserMedia) {
 </script>
 <script src="/dashboard/lamp.js?v=2"></script>
 <script src="/dashboard/speaker.js"></script>
+<script src="/dashboard/study.js"></script>
 </html>
