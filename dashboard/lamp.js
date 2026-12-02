@@ -2,6 +2,9 @@
   const elem = id => document.getElementById(id);
   const connect = elem('lamp-connect');
   const disconnect = elem('lamp-disconnect');
+  const all = elem('lamp-all');
+  const variant = elem('lamp-variant');
+  const variantRow = elem('lamp-variant-row');
   const controls = elem('lamp-controls');
   const status = elem('lamp-status');
   const dim = elem('lamp-dim');
@@ -13,7 +16,9 @@
   function disconnected() {
     characteristic = undefined;
     controls.disabled = disconnect.disabled = true;
-    connect.disabled = !bluetooth;
+    connect.disabled = all.disabled = !bluetooth;
+    variantRow.hidden = true;
+    variant.value = '';
     status.textContent = 'Lamp disconnected.';
   }
 
@@ -40,39 +45,54 @@
     }
   }
 
-  connect.onclick = async () => {
+  async function chooseLamp(showAll) {
     if (busy) return;
-    busy = connect.disabled = true;
+    busy = connect.disabled = all.disabled = true;
     status.textContent = 'Choose your lamp in Chrome’s Bluetooth picker.';
+    let stage = 'Bluetooth picker';
     try {
-      device = await bluetooth.requestDevice({
-        filters: [{namePrefix:'LEDDMX'}, {namePrefix:'LED DMX'}],
-        optionalServices: [serviceId]
-      });
-      const model = /^LED\s*DMX[-_ ]?(0[0-4])(?:[-_ ]|$)/i.exec(device.name || '');
-      if (!model) throw new Error('Controller variant missing from the Bluetooth name: ' + (device.name || 'unnamed device') + '.');
-      shifted = ['02','04'].includes(model[1]);
+      device = await bluetooth.requestDevice(showAll
+        ? {acceptAllDevices:true, optionalServices:[serviceId]}
+        : {filters:[{namePrefix:'LEDDMX'},{namePrefix:'LED DMX'},{services:[serviceId]}], optionalServices:[serviceId]});
+      stage = 'Connecting to ' + (device.name || 'the selected device');
+      status.textContent = stage + '…';
+      const model = /^LED\s*DMX[-_ ]?(0[0-4])/i.exec(device.name || '');
+      shifted = model ? ['02','04'].includes(model[1]) : undefined;
       const selected = device;
       selected.addEventListener('gattserverdisconnected', () => {
         if (device === selected) disconnected();
       }, {once:true});
       const server = await selected.gatt.connect();
+      stage = 'Checking LED DMX Bluetooth service';
       const service = await server.getPrimaryService(serviceId);
       characteristic = await service.getCharacteristic(commandId);
+      stage = 'Initializing the lamp controller';
       await new Promise(resolve => setTimeout(resolve, 300));
       const now = new Date();
       // Documented LED LAMP initialization for controllers with factory credentials.
       await write([0x2a,2,0xa1,0x23,0x45,0x67,((now.getDay() || 7)<<5)|now.getHours(),now.getMinutes(),0xaf]);
-      controls.disabled = disconnect.disabled = false;
-      status.textContent = 'Bluetooth connected · ' + selected.name + '. Use On or Off to verify the response.';
+      disconnect.disabled = false;
+      variantRow.hidden = shifted !== undefined;
+      controls.disabled = shifted === undefined;
+      status.textContent = shifted === undefined
+        ? 'LED DMX service connected. Choose the exact variant before sending lighting commands.'
+        : 'Bluetooth connected · ' + selected.name + '. Use On or Off to verify the response.';
     } catch(error) {
       device?.gatt?.disconnect();
       disconnected();
-      status.textContent = error.message + ' Close LED LAMP if it is holding the Bluetooth connection.';
+      status.textContent = stage + ' · ' + error.name + ': ' + error.message + (stage === 'Bluetooth picker' ? ' Try Find other Bluetooth devices if yours was missing.' : ' Quit LED LAMP completely and check you selected the right device.');
     } finally {
       busy = false;
-      connect.disabled = Boolean(characteristic) || !bluetooth;
+      connect.disabled = all.disabled = Boolean(characteristic) || !bluetooth;
     }
+  }
+
+  connect.onclick = () => chooseLamp(false);
+  all.onclick = () => chooseLamp(true);
+  variant.onchange = () => {
+    shifted = variant.value ? variant.value === 'shifted' : undefined;
+    controls.disabled = !characteristic || shifted === undefined;
+    status.textContent = shifted === undefined ? 'Choose your LED DMX variant.' : 'Variant selected. Use On or Off to verify the response.';
   };
 
   disconnect.onclick = () => { device?.gatt?.disconnect(); disconnected(); };
@@ -97,7 +117,7 @@
   };
   window.addEventListener('pagehide',()=>device?.gatt?.disconnect());
   if (!bluetooth) {
-    connect.disabled = true;
-    status.textContent = 'Open this HTTPS page in desktop Chrome with Bluetooth enabled.';
+    connect.disabled = all.disabled = true;
+    status.textContent = 'Bluetooth is unavailable in this browser. Open the same URL directly in desktop Google Chrome and enable Bluetooth.';
   }
 })();

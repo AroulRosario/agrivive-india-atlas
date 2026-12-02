@@ -17,14 +17,24 @@
 <p class="note">Preview stays on this computer. The dashboard requests video only. Movement controls appear when the selected camera and browser expose them.</p>
 <section class="panel" style="margin-top:16px" aria-labelledby="lamp-title">
 <h2 id="lamp-title">LED DMX lamp</h2>
-<div style="display:flex;gap:10px;flex-wrap:wrap"><button id="lamp-connect">Connect lamp</button><button id="lamp-disconnect" disabled>Disconnect</button></div>
+<div style="display:flex;gap:10px;flex-wrap:wrap"><button id="lamp-connect">Connect lamp</button><button id="lamp-all">Find other Bluetooth devices</button><button id="lamp-disconnect" disabled>Disconnect</button></div>
 <p id="lamp-status" class="note" role="status">Choose your LEDDMX device to enable lighting controls.</p>
+<div id="lamp-variant-row" hidden><label for="lamp-variant">Controller variant</label>
+<select id="lamp-variant"><option value="">Choose the model shown in LED LAMP</option><option value="standard">LEDDMX-00 / 01 / 03</option><option value="shifted">LEDDMX-02 / 04</option></select></div>
 <fieldset id="lamp-controls" disabled style="border:0;padding:0;margin:0">
 <button id="lamp-on">On</button> <button id="lamp-off">Off</button>
 <label> Colour <input type="color" id="lamp-color" value="#ff8040"></label>
 <button id="lamp-apply">Set colour</button>
 <label class="axis">Dim level <output id="lamp-level">50%</output><input type="range" id="lamp-dim" min="0" max="100" value="50"></label>
 </fieldset>
+</section>
+<section class="panel" style="margin-top:16px" aria-labelledby="speaker-title">
+<h2 id="speaker-title">Speaker</h2>
+<p class="note">Uses the Mac’s current sound output, including the 3.5 mm headphone jack.</p>
+<div class="bar" style="margin:12px 0"><button id="speaker-test">Play test tone</button><button id="speaker-stop">Stop audio</button><label>Audio file <input type="file" id="speaker-file" accept="audio/*"></label></div>
+<label class="axis">Playback volume <output id="speaker-level">25%</output><input id="speaker-volume" type="range" min="0" max="100" value="25"></label>
+<audio id="speaker-player" controls hidden style="width:100%"></audio>
+<p id="speaker-status" class="note" role="status">Ready. Set the Mac’s sound output to your wired speaker.</p>
 </section></main>
 <script>
 const $ = id => document.getElementById(id);
@@ -129,5 +139,6 @@ if (media?.getUserMedia) {
   $('status').textContent = 'Open this HTTPS page in desktop Chrome and allow camera access.';
 }
 </script>
-<script src="/dashboard/lamp.js"></script>
+<script src="/dashboard/lamp.js?v=2"></script>
+<script src="/dashboard/speaker.js"></script>
 </html>
