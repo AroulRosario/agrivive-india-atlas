@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera &amp; Light Control</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10171b;color:#eaf4f1;font:16px system-ui}main{max-width:1120px;margin:auto;padding:clamp(20px,5vw,60px)}h1{font-size:clamp(32px,5vw,54px);margin:0 0 12px;letter-spacing:-.04em}h2{font-size:19px;margin-top:0}.bar,.panel{background:#1c282e;border:1px solid #34444b;border-radius:14px;padding:18px}.bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:24px 0 14px}.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}.screen{position:relative;aspect-ratio:16/9;background:#070c0f;border-radius:14px;overflow:hidden}.screen p{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#9bb0b5}.screen p[hidden]{display:none}video{width:100%;height:100%;object-fit:contain}button,select{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #53676e;background:#24363e;color:inherit}#start{background:#9aefc8;color:#10231b;border-color:#9aefc8}button:disabled{opacity:.5}#status{margin:0 0 16px;color:#a7c2c4;min-height:2.8em}label.axis{display:block;margin:16px 0}input[type=range]{width:100%;accent-color:#9aefc8}output{float:right;color:#a0e8cf}.note{color:#a7c2c4;font-size:14px;line-height:1.5}select{max-width:100%}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style>
+<main>
+<a href="/" style="display:inline-block;margin-bottom:16px;color:#9aefc8">← AGRIVIVE atlas</a>
+<h1>Camera &amp; Light Control</h1>
+<p class="note">Local preview and camera movement controls</p>
+<div class="bar"><label for="camera">Camera</label><select id="camera"><option value="">System default</option></select><button id="refresh">Refresh list</button><button id="start">Start preview</button><button id="stop" disabled>Stop</button></div>
+<p id="status" role="status" aria-live="polite"></p>
+<div class="grid"><div class="screen"><video autoplay muted playsinline></video><p id="placeholder">Camera preview is off</p></div>
+<section class="panel"><h2>Pan, tilt and zoom</h2><p id="cap" class="note">Start the camera to see which controls it exposes.</p><div id="controls"></div></section></div>
+<p class="note">Preview stays on this computer. The dashboard requests video only. Movement controls appear when the selected camera and browser expose them.</p>
+<section class="panel" style="margin-top:16px" aria-labelledby="lamp-title">
+<h2 id="lamp-title">LED DMX lamp</h2>
+<div style="display:flex;gap:10px;flex-wrap:wrap"><button id="lamp-connect">Connect lamp</button><button id="lamp-disconnect" disabled>Disconnect</button></div>
+<p id="lamp-status" class="note" role="status">Choose your LEDDMX device to enable lighting controls.</p>
+<fieldset id="lamp-controls" disabled style="border:0;padding:0;margin:0">
+<button id="lamp-on">On</button> <button id="lamp-off">Off</button>
+<label> Colour <input type="color" id="lamp-color" value="#ff8040"></label>
+<button id="lamp-apply">Set colour</button>
+<label class="axis">Dim level <output id="lamp-level">50%</output><input type="range" id="lamp-dim" min="0" max="100" value="50"></label>
+</fieldset>
+</section></main>
+<script>
+const $ = id => document.getElementById(id);
+const video = document.querySelector('video');
+const axes = ['pan','tilt','zoom'];
+const media = navigator.mediaDevices;
+let stream, starting = false;
+function stop(message = 'Preview stopped.') {
+  const active = stream;
+  stream = undefined;
+  active?.getTracks().forEach(track => track.stop());
+  video.srcObject = null;
+  $('placeholder').hidden = false;
+  $('controls').replaceChildren();
+  $('cap').textContent = 'Start the camera to see which controls it exposes.';
+  $('stop').disabled = true;
+  $('status').textContent = message;
+}
+async function refresh() {
+  const devices = (await media.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const selection = $('camera').value;
+  $('camera').replaceChildren(new Option('System default',''));
+  devices.filter(d => d.deviceId).forEach((d,i) => $('camera').add(new Option(d.label || 'Camera '+(i+1), d.deviceId)));
+  if ([...$('camera').options].some(o => o.value === selection)) $('camera').value = selection;
+  if (!stream && !starting) $('status').textContent = devices.length ? 'Camera entries found. Start preview to identify devices and check movement controls.' : 'No cameras listed yet. Start preview to check permissions, or reconnect the USB camera and refresh.';
+}
+function renderControls(track) {
+  const caps = track.getCapabilities?.() || {};
+  const current = track.getSettings();
+  $('controls').replaceChildren();
+  for (const axis of axes) {
+    const range = caps[axis];
+    if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.max <= range.min || !(axis in current)) continue;
+    const label = document.createElement('label');
+    label.className = 'axis';
+    label.textContent = axis[0].toUpperCase()+axis.slice(1);
+    const output = document.createElement('output');
+    const slider = document.createElement('input');
+    Object.assign(slider,{type:'range',min:range.min,max:range.max,step:range.step>0?range.step:'any',value:current[axis]});
+    output.textContent = slider.value;
+    slider.addEventListener('input', () => output.textContent = slider.value);
+    slider.addEventListener('change', async () => {
+      slider.disabled = true;
+      try {
+        const requested = Number(slider.value);
+        await track.applyConstraints({advanced:[{[axis]:requested}]});
+        if (stream?.getVideoTracks()[0] !== track) return;
+        const actual = track.getSettings()[axis];
+        if (Number.isFinite(actual)) slider.value = actual;
+        output.textContent = slider.value;
+        const tolerance = Math.max(1e-5, Number(range.step || 0) / 2);
+        $('status').textContent = Number.isFinite(actual) && Math.abs(actual-requested) <= tolerance
+          ? track.label + ' · ' + axis + ' set to ' + actual
+          : 'The camera did not report the requested '+axis+' setting.';
+      } catch (error) {
+        if (stream?.getVideoTracks()[0] === track) $('status').textContent = 'Could not set '+axis+': '+error.message;
+      } finally { slider.disabled = false; }
+    });
+    label.append(output,slider);
+    $('controls').append(label);
+  }
+  $('cap').textContent = $('controls').children.length ? 'Move a slider to set the selected camera control.' : 'Pan, tilt and zoom controls are unavailable for this camera in this browser session.';
+}
+async function start() {
+  if (starting) return;
+  starting = true;
+  $('start').disabled = true;
+  const id = $('camera').value;
+  stop('Waiting for camera access…');
+  try {
+    const settings = id ? {deviceId:{exact:id}} : {};
+    const supported = media.getSupportedConstraints();
+    const movement = Object.fromEntries(axes.filter(axis => supported[axis]).map(axis => [axis,true]));
+    try { stream = await media.getUserMedia({video:{...settings,...movement},audio:false}); }
+    catch(error) {
+      if (!Object.keys(movement).length || !['NotAllowedError','OverconstrainedError','NotFoundError'].includes(error.name)) throw error;
+      stream = await media.getUserMedia({video:settings,audio:false});
+    }
+    const track = stream.getVideoTracks()[0];
+    track.addEventListener('ended',()=>{ if(stream?.getVideoTracks()[0]===track) stop('Camera disconnected or access ended.'); });
+    video.srcObject = stream;
+    await video.play();
+    if (stream?.getVideoTracks()[0] !== track) return;
+    $('placeholder').hidden = true;
+    $('stop').disabled = false;
+    renderControls(track);
+    $('status').textContent = 'Live · '+(track.label || 'Selected camera');
+    await refresh().catch(()=>{});
+  } catch(error) { stop('Camera unavailable · '+error.message); }
+  finally { starting=false; $('start').disabled=false; }
+}
+$('stop').onclick = () => stop();
+if (media?.getUserMedia) {
+  const detect = () => refresh().catch(error => $('status').textContent = error.message);
+  $('start').onclick = start;
+  $('refresh').onclick = detect;
+  media.addEventListener('devicechange',detect);
+  window.addEventListener('pagehide',()=>stop());
+  detect();
+} else {
+  $('start').disabled = $('refresh').disabled = true;
+  $('status').textContent = 'Open this HTTPS page in desktop Chrome and allow camera access.';
+}
+</script>
+<script src="/dashboard/lamp.js"></script>
+</html>
