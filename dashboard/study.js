@@ -18,14 +18,33 @@
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
     catch { el('log-status').textContent = 'Browser storage is unavailable. Observation was not saved.'; return false; }
     readings = next;
-    refresh();
+    syncDays();refresh();analysis();
     return true;
   }
+
+  const demo = [];
+  for (const [g, group] of groups.entries()) for (let plant = 1; plant <= 5; plant++) {
+    for (let day = 1; day <= 30; day++) {
+      const variation = Math.sin(plant * 1.3 + g*.7);
+      const ramp = Math.log1p((day-1)/8);
+      const height = 3.1 + variation*.46 + ramp*([6.1,7.1,6.3,7.3][g] + variation*.58);
+      const lightHours = g===1 || g===3 ? 14 : 12;
+      const ppfd = Math.round((g===1 || g===3 ? 220 : 155) + 6*Math.sin(day*.53+plant));
+      demo.push({plant:`DEMO-${g+1}-${plant}`,group,day,height:+height.toFixed(2),
+        leaves:Math.max(2,Math.floor(2+ramp*(2.6+g*.18+variation*.32))),
+        ppfd, lightHours, dli:ppfd*lightHours*.0036,
+        ...(g>=2 ? {frequency:250,soundMinutes:15,spl:+(61+2*Math.sin(day*.3+plant)).toFixed(1)} : {}),
+        moisture:+(31+4*Math.cos(day*1.3+plant*.25)).toFixed(1),
+        temperature:+(25+1.4*Math.sin(day*.29)+.4*variation).toFixed(1)
+      });
+    }
+  }
+  const studyRows = () => el('study-source').value === 'demo' ? demo : readings;
 
   function seriesFor(metric) {
     return groups.map((name,index) => {
       const bins = new Map();
-      for (const row of readings) {
+      for (const row of studyRows()) {
         if (row.group !== name || !Number.isFinite(row[metric])) continue;
         if (!bins.has(row.day)) bins.set(row.day,[]);
         bins.get(row.day).push(row[metric]);
@@ -73,6 +92,11 @@
     const ylabel=label(13,(top+bottom)/2,yLabel);
     ylabel.setAttribute('transform',`rotate(-90 13 ${(top+bottom)/2})`);
     svg.append(ylabel,label((left+right)/2,h-9,xLabel));
+    const chosen=Number(el('analysis-day').value);
+    if(!isSpectrum && chosen>=xmin && chosen<=xmax){
+      const marker=line(tx(chosen),top,tx(chosen),bottom,'#d9f3ce',.75);
+      marker.setAttribute('stroke-dasharray','4 4'); svg.append(marker);
+    }
     if(isSpectrum && xmin<=1046 && xmax>=1046){
       const x=tx(1046), marker=line(x,top,x,bottom,'#9fb8a7',.75);
       marker.setAttribute('stroke-dasharray','4 4');
@@ -100,9 +124,10 @@
     draw('exposure-chart','exposure-legend',seriesFor(b),'Study day',units[b],'Log a reading for the selected metric.');
   }
   function refresh(){
-    el('k-rows').textContent=readings.length;
-    el('k-plants').textContent=new Set(readings.map(r=>r.plant)).size;
-    const heights=readings.filter(r=>Number.isFinite(r.height));
+    const active=studyRows();
+    el('k-rows').textContent=active.length;
+    el('k-plants').textContent=new Set(active.map(r=>r.plant)).size;
+    const heights=active.filter(r=>Number.isFinite(r.height));
     const day=heights.reduce((latest,r)=>Math.max(latest,r.day),-1);
     el('k-height-day').textContent=day<0?'Latest mean height':`Mean height · Day ${day}`;
     el('k-height').textContent=day<0?'—':format(mean(heights.filter(r=>r.day===day).map(r=>r.height)))+' cm';
@@ -194,5 +219,98 @@
     finally { input.value='';input.disabled=false; }
   };
   el('clear-spectra').onclick=()=>{spectra=[];renderSpectra();el('spectrum-status').textContent='Overlay cleared.';};
-  refresh();renderSpectra();
+  let audioContext, activeTone;
+  const analysisDay=el('analysis-day'), source=el('study-source');
+  const outputNote='Tones and RGB colours represent the selected data. They are independent of experimental light or sound exposure.';
+  function stopTone() {
+    if(!activeTone)return;
+    activeTone.stop();activeTone=null;
+  }
+  function currentAnalysis(){
+    const metric=el('analysis-metric').value, group=el('analysis-group').value, day=Number(analysisDay.value);
+    const series=seriesFor(metric), selection=series.find(s=>s.name===group);
+    const point=selection?.points.find(p=>p.x===day);
+    return {point,metric,series};
+  }
+  async function signal(hue, fraction) {
+    const message = el('analysis-output');
+    let notes = [];
+    if (el('analysis-lamp').checked) {
+      const apply=el('lamp-apply');
+      if (apply.matches(':disabled')) notes.push('Connect your lamp in Device controls first.');
+      else {
+        el('lamp-color').value=hue;
+        await apply.onclick();
+        notes.push('Check the lamp status for the colour command.');
+      }
+    }
+    if (el('analysis-sound').checked) {
+      try {
+        audioContext ||= new AudioContext();
+        await audioContext.resume();
+        stopTone();
+        const tone=audioContext.createOscillator(), gain=audioContext.createGain();
+        const now=audioContext.currentTime;
+        const hz=Math.round(220+fraction*440);
+        tone.frequency.value=hz;
+        const volume=Number(el('speaker-volume').value)/100;
+        gain.gain.setValueAtTime(0,now);gain.gain.linearRampToValueAtTime(.13*volume,now+.025);
+        gain.gain.linearRampToValueAtTime(0,now+.25);
+        tone.connect(gain).connect(audioContext.destination);
+        tone.onended=()=>{tone.disconnect();gain.disconnect();if(activeTone===tone)activeTone=null;};
+        activeTone=tone;tone.start(now);tone.stop(now+.27);
+        notes.push(`Data tone: ${hz} Hz (audible playback).`);
+      } catch { notes.push('Audio could not start in this browser.'); }
+    }
+    message.textContent=[outputNote,...notes].join(' ');
+  }
+  function analysis(emit=false){
+    const day=Number(analysisDay.value), {point,metric,series}=currentAnalysis();
+    el('analysis-day-label').textContent=day;
+    if(!point){
+      el('analysis-value').textContent='—';
+      el('analysis-detail').textContent='No reading for that group and day.';
+      el('analysis-output').textContent=outputNote;
+      el('analysis-title').closest('section').style.removeProperty('--analysis-colour');
+      return;
+    }
+    const values=series.flatMap(s=>s.points.map(p=>p.y));
+    const min=Math.min(...values),max=Math.max(...values);
+    const fraction=max===min ? .5 :(point.y-min)/(max-min);
+    const swatches=['#4984ff','#37c7d8','#65d6a0','#c7f78a','#ffb154','#ff735e'];
+    const hue=swatches[Math.round(fraction*(swatches.length-1))];
+    el('analysis-title').closest('section').style.setProperty('--analysis-colour',hue);
+    el('analysis-value').textContent=`${format(point.y)} ${units[metric]}`;
+    el('analysis-detail').textContent=`Day ${day} · n=${point.n}`+(point.n>1?` · SD ${format(point.sd)}`:'');
+    if(emit)signal(hue,fraction);
+  }
+  function syncDays(){
+    const days=studyRows().map(row=>row.day);
+    analysisDay.min=days.length?Math.min(...days):0;
+    analysisDay.max=days.length?Math.max(...days):30;
+    if(Number(analysisDay.value)<Number(analysisDay.min))analysisDay.value=analysisDay.min;
+    if(Number(analysisDay.value)>Number(analysisDay.max))analysisDay.value=analysisDay.max;
+  }
+  source.onchange=()=>{
+    const demoMode=source.value==='demo';
+    const badge=el('dataset-label');
+    badge.dataset.real=String(!demoMode);
+    badge.textContent=demoMode?'Simulated 30-day demonstration · No experimental results':'Your logged observations · Entered by you';
+    syncDays();analysisDay.value=analysisDay.max;
+    refresh();analysis();
+  };
+  function updateAnalysis(emit){
+    const metric=el('analysis-metric').value;
+    if(metric==='height'||metric==='leaves')el('growth-metric').value=metric;
+    else el('exposure-metric').value=metric;
+    analysis(emit);refreshCharts();
+  }
+  el('analysis-group').onchange=el('analysis-metric').onchange=()=>updateAnalysis(true);
+  analysisDay.oninput=()=>updateAnalysis(false);
+  analysisDay.onchange=()=>updateAnalysis(true);
+  el('analysis-sound').onchange=()=>{if(el('analysis-sound').checked)analysis(true);else {stopTone();el('analysis-output').textContent=outputNote;}};
+  el('analysis-lamp').onchange=()=>el('analysis-lamp').checked ? analysis(true) : el('analysis-output').textContent=outputNote;
+  el('speaker-stop').addEventListener('click',stopTone);
+  window.addEventListener('pagehide',stopTone);
+  source.onchange();renderSpectra();
 })();

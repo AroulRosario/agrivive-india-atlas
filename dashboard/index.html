@@ -6,11 +6,24 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10171b;color:#eaf4f1;font:16px system-ui}main{max-width:1120px;margin:auto;padding:clamp(20px,5vw,60px)}h1{font-size:clamp(32px,5vw,54px);margin:0 0 12px;letter-spacing:-.04em}h2{font-size:19px;margin-top:0}.bar,.panel{background:#1c282e;border:1px solid #34444b;border-radius:14px;padding:18px}.bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:24px 0 14px}.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}.screen{position:relative;aspect-ratio:16/9;background:#070c0f;border-radius:14px;overflow:hidden}.screen p{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#9bb0b5}.screen p[hidden]{display:none}video{width:100%;height:100%;object-fit:contain}button,select{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #53676e;background:#24363e;color:inherit}#start{background:#9aefc8;color:#10231b;border-color:#9aefc8}button:disabled{opacity:.5}#status{margin:0 0 16px;color:#a7c2c4;min-height:2.8em}label.axis{display:block;margin:16px 0}input[type=range]{width:100%;accent-color:#9aefc8}output{float:right;color:#a0e8cf}.note{color:#a7c2c4;font-size:14px;line-height:1.5}select{max-width:100%}@media(max-width:700px){.grid{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="/dashboard/study.css">
+<link rel="stylesheet" href="/dashboard/study.css?v=2">
 <main>
 <header class="study-head"><a href="/">↖ AGRIVIVE ATLAS</a><span class="tag">ROOTCORE · PLANT STUDY</span></header>
 <section class="hero"><div class="eyebrow">AGRIVIVE research console</div><h1>Plant Growth Lab</h1><p>Follow each plant over time. Compare light and sound treatments against a control, then review calibrated leaf spectra alongside your observations.</p></section>
 <nav class="section-links" aria-label="Dashboard sections"><a href="#growth">Growth &amp; exposure</a><a href="#record">Record measurements</a><a href="#raman">Raman spectroscopy</a><a href="#hardware">Device controls</a></nav>
+<section class="study-panel analysis" aria-labelledby="analysis-title">
+<div class="eyebrow">Interactive analysis</div><h2 id="analysis-title">Explore the study</h2>
+<p id="dataset-label" class="dataset-label" role="status">Simulated 30-day demonstration · No experimental results</p>
+<div class="formgrid">
+<label>Dataset<select id="study-source"><option value="demo">Simulated demonstration</option><option value="recorded">My logged observations</option></select></label>
+<label>Group<select id="analysis-group"><option>Control</option><option>Light</option><option>Sound</option><option>Light + sound</option></select></label>
+<label>Metric<select id="analysis-metric"><option value="height">Plant height</option><option value="leaves">Leaf count</option><option value="ppfd">Canopy PPFD</option><option value="dli">Estimated DLI</option><option value="moisture">Soil moisture</option><option value="temperature">Air temperature</option></select></label>
+<label>Study day <output id="analysis-day-label">30</output><input id="analysis-day" type="range" min="1" max="30" value="30"></label>
+</div>
+<div class="analysis-reading" aria-live="polite"><strong id="analysis-value">—</strong><span id="analysis-detail"></span></div>
+<div class="analysis-options"><label><input id="analysis-sound" type="checkbox"> Play data tones</label><label><input id="analysis-lamp" type="checkbox"> Mirror chart colour to connected lamp</label></div>
+<p id="analysis-output">Tones and RGB colours represent the selected data. They are independent of experimental light or sound exposure.</p>
+</section>
 <div class="cards">
 <div class="card"><span>Observations</span><strong id="k-rows">0</strong></div>
 <div class="card"><span>Unique plants</span><strong id="k-plants">0</strong></div>
@@ -33,7 +46,7 @@
 <label>Sound level (dB SPL)<input name="spl" type="number" step="any"></label>
 <label>Soil moisture (% VWC)<input name="moisture" type="number" min="0" max="100" step="any"></label>
 <label>Air temperature (°C)<input name="temperature" type="number" min="-100" step="any"></label>
-</div><button class="primary" type="submit">Save observation</button> <button id="export-log" type="button">Export CSV</button> <span class="note" id="log-status" role="status">Readings stay in this browser. Blank readings are excluded.</span></form>
+</div><button class="primary" type="submit">Save observation</button> <button id="export-log" type="button">Export my log CSV</button> <span class="note" id="log-status" role="status">This table and export contain only your entered observations.</span></form>
 <div class="table-wrap"><table><thead><tr><th>Plant</th><th>Group</th><th>Day</th><th>Height cm</th><th>Leaves</th><th>PPFD</th><th>Light h</th><th>Sound Hz</th><th>Sound min</th><th>dB SPL</th><th>VWC %</th><th>°C</th><th></th></tr></thead><tbody id="study-table"></tbody></table></div>
 </section>
 <section class="study-panel" id="raman"><div class="eyebrow">04 / Spectroscopy</div><h2>Raman spectrum viewer</h2><p>Overlay up to four CSVs from a Raman spectrometer. Use two columns: Raman shift (cm⁻¹) and intensity (a.u.). The webcam and LED lamp cannot acquire Raman spectra.</p><div class="toolbar"><label>Import spectra <input id="spectra-files" type="file" accept=".csv,text/csv" multiple></label><button id="clear-spectra">Clear overlay</button></div><div class="chart" id="spectrum-chart"></div><div class="legend" id="spectrum-legend"></div><p id="spectrum-status" role="status">No spectra imported.</p></section>
@@ -187,5 +200,5 @@ if (media?.getUserMedia) {
 </script>
 <script src="/dashboard/lamp.js?v=2"></script>
 <script src="/dashboard/speaker.js"></script>
-<script src="/dashboard/study.js"></script>
+<script src="/dashboard/study.js?v=2"></script>
 </html>
