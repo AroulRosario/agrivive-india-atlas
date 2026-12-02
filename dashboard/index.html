@@ -10,7 +10,7 @@
 <a href="/" style="display:inline-block;margin-bottom:16px;color:#9aefc8">← AGRIVIVE atlas</a>
 <h1>Camera &amp; Light Control</h1>
 <p class="note">Local preview and camera movement controls</p>
-<div class="bar"><label for="camera">Camera</label><select id="camera"><option value="">System default</option></select><button id="refresh">Refresh list</button><button id="start">Start preview</button><button id="stop" disabled>Stop</button></div>
+<div class="bar"><label for="camera">Camera</label><select id="camera"><option value="">System default</option></select><button id="refresh">Refresh list</button><button id="start">Enable camera / Start preview</button><button id="movement" disabled>Enable movement controls</button><button id="stop" disabled>Stop</button></div>
 <p id="status" role="status" aria-live="polite"></p>
 <div class="grid"><div class="screen"><video autoplay muted playsinline></video><p id="placeholder">Camera preview is off</p></div>
 <section class="panel"><h2>Pan, tilt and zoom</h2><p id="cap" class="note">Start the camera to see which controls it exposes.</p><div id="controls"></div></section></div>
@@ -50,16 +50,18 @@ function stop(message = 'Preview stopped.') {
   $('placeholder').hidden = false;
   $('controls').replaceChildren();
   $('cap').textContent = 'Start the camera to see which controls it exposes.';
-  $('stop').disabled = true;
+  $('stop').disabled = $('movement').disabled = true;
   $('status').textContent = message;
 }
 async function refresh() {
   const devices = (await media.enumerateDevices()).filter(d => d.kind === 'videoinput');
-  const selection = $('camera').value;
+  const selection = $('camera').value || stream?.getVideoTracks()[0]?.getSettings().deviceId;
   $('camera').replaceChildren(new Option('System default',''));
   devices.filter(d => d.deviceId).forEach((d,i) => $('camera').add(new Option(d.label || 'Camera '+(i+1), d.deviceId)));
   if ([...$('camera').options].some(o => o.value === selection)) $('camera').value = selection;
-  if (!stream && !starting) $('status').textContent = devices.length ? 'Camera entries found. Start preview to identify devices and check movement controls.' : 'No cameras listed yet. Start preview to check permissions, or reconnect the USB camera and refresh.';
+  if (!stream && !starting) $('status').textContent = devices.some(d => d.label)
+    ? 'Choose your camera from the list, then start preview.'
+    : 'Click Enable camera / Start preview and choose Allow. Chrome may hide camera names until you grant access.';
 }
 function renderControls(track) {
   const caps = track.getCapabilities?.() || {};
@@ -98,16 +100,16 @@ function renderControls(track) {
   }
   $('cap').textContent = $('controls').children.length ? 'Move a slider to set the selected camera control.' : 'Pan, tilt and zoom controls are unavailable for this camera in this browser session.';
 }
-async function start() {
+async function start(requestMovement = false) {
   if (starting) return;
   starting = true;
   $('start').disabled = true;
-  const id = $('camera').value;
+  const id = $('camera').value || (requestMovement ? stream?.getVideoTracks()[0]?.getSettings().deviceId : undefined);
   stop('Waiting for camera access…');
   try {
     const settings = id ? {deviceId:{exact:id}} : {};
     const supported = media.getSupportedConstraints();
-    const movement = Object.fromEntries(axes.filter(axis => supported[axis]).map(axis => [axis,true]));
+    const movement = requestMovement ? Object.fromEntries(axes.filter(axis => supported[axis]).map(axis => [axis,true])) : {};
     try { stream = await media.getUserMedia({video:{...settings,...movement},audio:false}); }
     catch(error) {
       if (!Object.keys(movement).length || !['NotAllowedError','OverconstrainedError','NotFoundError'].includes(error.name)) throw error;
@@ -120,16 +122,26 @@ async function start() {
     if (stream?.getVideoTracks()[0] !== track) return;
     $('placeholder').hidden = true;
     $('stop').disabled = false;
+    $('movement').disabled = !axes.some(axis => supported[axis]);
     renderControls(track);
-    $('status').textContent = 'Live · '+(track.label || 'Selected camera');
+    $('status').textContent = 'Live · '+(track.label || 'Selected camera')+ ' · Choose another camera above and start again to switch.';
     await refresh().catch(()=>{});
-  } catch(error) { stop('Camera unavailable · '+error.message); }
+  } catch(error) {
+    const help = {
+      NotAllowedError: 'Allow Camera for this site in Chrome and for Google Chrome in macOS Privacy & Security.',
+      NotFoundError: 'No camera available to Chrome. Reconnect it and refresh the list.',
+      NotReadableError: 'Quit apps using the camera, then retry.',
+      OverconstrainedError: 'The selected camera is unavailable. Refresh the list and try System default.'
+    };
+    stop('Camera unavailable · ' + error.name + ' · ' + (help[error.name] || error.message));
+  }
   finally { starting=false; $('start').disabled=false; }
 }
 $('stop').onclick = () => stop();
 if (media?.getUserMedia) {
   const detect = () => refresh().catch(error => $('status').textContent = error.message);
-  $('start').onclick = start;
+  $('start').onclick = () => start();
+  $('movement').onclick = () => start(true);
   $('refresh').onclick = detect;
   media.addEventListener('devicechange',detect);
   window.addEventListener('pagehide',()=>stop());
